@@ -1,0 +1,270 @@
+import { Router } from "express";
+import crypto from "node:crypto";
+import mongoose from "mongoose";
+import Razorpay from "razorpay";
+import Registration from "../models/Registration.js";
+
+export const REGISTRATION_FEE_PAISE = 10000;
+export const REGISTRATION_CURRENCY = "INR";
+const router = Router();
+
+function getRazorpay() {
+  if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) {
+    const error = new Error("Razorpay is not configured on the server.");
+    error.statusCode = 503;
+    throw error;
+  }
+  return new Razorpay({
+    key_id: process.env.RAZORPAY_KEY_ID,
+    key_secret: process.env.RAZORPAY_KEY_SECRET,
+  });
+}
+
+function safeEqual(left, right) {
+  const a = Buffer.from(String(left || ""));
+  const b = Buffer.from(String(right || ""));
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function verifyPaymentSignature(orderId, paymentId, signature) {
+  const expected = crypto
+    .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
+    .update(`${orderId}|${paymentId}`)
+    .digest("hex");
+  return safeEqual(expected, signature);
+}
+
+async function markPaymentPaid({ registration, paymentId, orderId, razorpay }) {
+  if (registration.paymentStatus === "PAID") {
+    if (registration.razorpayPaymentId !== paymentId)
+      throw Object.assign(
+        new Error("Registration already has a different payment."),
+        { statusCode: 409 },
+      );
+    return registration;
+  }
+  if (registration.razorpayOrderId !== orderId)
+    throw Object.assign(
+      new Error("Payment order does not match registration."),
+      { statusCode: 400 },
+    );
+  const payment = await razorpay.payments.fetch(paymentId);
+  if (
+    payment.order_id !== orderId ||
+    payment.amount !== REGISTRATION_FEE_PAISE ||
+    payment.currency !== REGISTRATION_CURRENCY ||
+    payment.status !== "captured"
+  ) {
+    throw Object.assign(
+      new Error(
+        "Payment is not a captured ₹100 INR payment for this registration.",
+      ),
+      { statusCode: 400 },
+    );
+  }
+  const updated = await Registration.findOneAndUpdate(
+    {
+      _id: registration._id,
+      paymentStatus: { $ne: "PAID" },
+      razorpayOrderId: orderId,
+    },
+    {
+      $set: {
+        razorpayPaymentId: paymentId,
+        paymentStatus: "PAID",
+        registrationStatus: "CONFIRMED",
+        paymentVerifiedAt: new Date(),
+        paymentFailureReason: undefined,
+      },
+    },
+    { new: true },
+  );
+  return updated || Registration.findById(registration._id);
+}
+
+router.post("/create-order", async (req, res, next) => {
+  try {
+    const { registrationId } = req.body;
+    if (!mongoose.isValidObjectId(registrationId))
+      return res
+        .status(400)
+        .json({ error: "A valid registration ID is required." });
+    const registration = await Registration.findById(registrationId);
+    if (!registration)
+      return res.status(404).json({ error: "Registration not found." });
+    if (registration.paymentStatus === "PAID")
+      return res
+        .status(409)
+        .json({ error: "This registration is already paid." });
+    const razorpay = getRazorpay();
+    const order = await razorpay.orders.create({
+      amount: REGISTRATION_FEE_PAISE,
+      currency: REGISTRATION_CURRENCY,
+      receipt: `reg_${registration._id}`,
+      notes: { registrationId: registration._id.toString() },
+    });
+    await Registration.findByIdAndUpdate(registration._id, {
+      $set: {
+        razorpayOrderId: order.id,
+        paymentAmount: REGISTRATION_FEE_PAISE,
+        paymentCurrency: REGISTRATION_CURRENCY,
+        paymentStatus: "PENDING",
+        registrationStatus: "PENDING",
+      },
+    });
+    res
+      .status(201)
+      .json({
+        orderId: order.id,
+        amount: order.amount,
+        currency: order.currency,
+        keyId: process.env.RAZORPAY_KEY_ID,
+        registrationId: registration._id,
+      });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post("/verify", async (req, res, next) => {
+  try {
+    const {
+      registrationId,
+      razorpay_order_id: orderId,
+      razorpay_payment_id: paymentId,
+      razorpay_signature: signature,
+    } = req.body;
+    if (
+      !mongoose.isValidObjectId(registrationId) ||
+      !orderId ||
+      !paymentId ||
+      !signature
+    )
+      return res
+        .status(400)
+        .json({ error: "Incomplete payment verification data." });
+    if (!verifyPaymentSignature(orderId, paymentId, signature))
+      return res
+        .status(400)
+        .json({ error: "Payment signature verification failed." });
+    const registration = await Registration.findById(registrationId);
+    if (!registration)
+      return res.status(404).json({ error: "Registration not found." });
+    const updated = await markPaymentPaid({
+      registration,
+      paymentId,
+      orderId,
+      razorpay: getRazorpay(),
+    });
+    res.json({
+      registration: {
+        id: updated._id,
+        fullName: updated.fullName,
+        paymentAmount: updated.paymentAmount,
+        paymentStatus: updated.paymentStatus,
+        registrationStatus: updated.registrationStatus,
+        paymentReferenceId: updated.razorpayPaymentId,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post("/webhook", async (req, res, next) => {
+  try {
+    const signature = req.headers["x-razorpay-signature"];
+    const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.from("");
+    if (
+      !process.env.RAZORPAY_WEBHOOK_SECRET ||
+      !safeEqual(
+        crypto
+          .createHmac("sha256", process.env.RAZORPAY_WEBHOOK_SECRET)
+          .update(rawBody)
+          .digest("hex"),
+        signature,
+      )
+    )
+      return res.status(400).json({ error: "Invalid webhook signature." });
+    const event = JSON.parse(rawBody.toString("utf8"));
+    const paymentEntity = event.payload?.payment?.entity;
+    const orderEntity = event.payload?.order?.entity;
+    const orderId = paymentEntity?.order_id || orderEntity?.id;
+    const registrationId =
+      orderEntity?.notes?.registrationId ||
+      paymentEntity?.notes?.registrationId;
+    if (
+      !orderId ||
+      !registrationId ||
+      !mongoose.isValidObjectId(registrationId)
+    )
+      return res.json({ received: true });
+    const registration = await Registration.findById(registrationId);
+    if (!registration || registration.razorpayOrderId !== orderId)
+      return res.json({ received: true });
+    if (event.event === "payment.captured" || event.event === "order.paid") {
+      let paymentId = paymentEntity?.id || registration.razorpayPaymentId;
+      if (!paymentId && event.event === "order.paid") {
+        const payments = await getRazorpay().orders.fetchPayments(orderId);
+        paymentId = payments.items?.find(
+          (payment) =>
+            payment.status === "captured" &&
+            payment.amount === REGISTRATION_FEE_PAISE &&
+            payment.currency === REGISTRATION_CURRENCY,
+        )?.id;
+      }
+      if (paymentId)
+        await markPaymentPaid({
+          registration,
+          paymentId,
+          orderId,
+          razorpay: getRazorpay(),
+        });
+    } else if (
+      event.event === "payment.failed" &&
+      registration.paymentStatus !== "PAID"
+    ) {
+      await Registration.findOneAndUpdate(
+        { _id: registration._id, paymentStatus: { $ne: "PAID" } },
+        {
+          $set: {
+            paymentStatus: "FAILED",
+            paymentFailureReason: String(
+              paymentEntity?.error_description || "Payment failed",
+            ).slice(0, 500),
+          },
+        },
+      );
+    }
+    res.json({ received: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
+export async function statusHandler(req, res, next) {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id))
+      return res.status(400).json({ error: "Invalid registration ID." });
+    const registration = await Registration.findById(req.params.id).select(
+      "fullName paymentAmount paymentStatus registrationStatus razorpayPaymentId createdAt",
+    );
+    if (!registration)
+      return res.status(404).json({ error: "Registration not found." });
+    res.json({
+      registration: {
+        id: registration._id,
+        fullName: registration.fullName,
+        paymentAmount: registration.paymentAmount,
+        paymentStatus: registration.paymentStatus,
+        registrationStatus: registration.registrationStatus,
+        paymentReferenceId: registration.razorpayPaymentId,
+        createdAt: registration.createdAt,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export default router;

@@ -1,0 +1,29 @@
+{
+  "name": "cricket-registration-api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch server.js",
+    "start": "node server.js",
+    "seed:admin": "node scripts/seedAdmin.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.2",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^5.1.0",
+    "express-rate-limit": "^7.5.0",
+    "helmet": "^8.1.0",
+    "jsonwebtoken": "^9.0.2",
+    "mongoose": "^8.12.1",
+    "morgan": "^1.10.0",
+    "razorpay": "^2.9.8"
+  },
+  "description": "1. Install Node.js 20+ and MongoDB (local service or MongoDB Atlas). 2. Copy `.env.example` to `.env` and set a strong `JWT_SECRET`, `MONGODB_URI`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` (at least 12 characters). Keep `.env` private. 3. Run `npm install`. 4. Run `npm run seed:admin` once to create/update the bcrypt-hashed admin account. 5. Start the API with `npm run dev` (or `npm start`).",
+  "main": "server.js",
+  "keywords": [],
+  "author": "",
+  "license": "ISC"
+}
