@@ -22,11 +22,11 @@ function getRazorpay() {
 
 function logRazorpayError(operation, error) {
   console.error(`[Razorpay] ${operation} failed:`, {
-    message: error.message,
+    message: String(error.message || "Unknown error").slice(0, 300),
     code: error.code,
     statusCode: error.statusCode,
     providerCode: error.error?.code,
-    providerDescription: error.error?.description,
+    providerDescription: String(error.error?.description || "").slice(0, 300),
   });
 }
 
@@ -44,6 +44,54 @@ function verifyPaymentSignature(orderId, paymentId, signature) {
   return safeEqual(expected, signature);
 }
 
+function paymentMatchesRegistration(payment, orderId) {
+  return (
+    payment.order_id === orderId &&
+    payment.amount === REGISTRATION_FEE_PAISE &&
+    payment.currency === REGISTRATION_CURRENCY
+  );
+}
+
+async function fetchAndCapturePayment(razorpay, paymentId, orderId) {
+  let payment = await razorpay.payments.fetch(paymentId);
+  if (!paymentMatchesRegistration(payment, orderId)) {
+    throw Object.assign(
+      new Error("Payment does not match the registration order or amount."),
+      { statusCode: 400 },
+    );
+  }
+
+  if (payment.status === "authorized") {
+    try {
+      await razorpay.payments.capture(
+        paymentId,
+        REGISTRATION_FEE_PAISE,
+        REGISTRATION_CURRENCY,
+      );
+    } catch (error) {
+      // A duplicate verify/webhook can race an in-flight capture. Re-fetching
+      // makes the operation idempotent when the first capture already won.
+      payment = await razorpay.payments.fetch(paymentId);
+      if (payment.status !== "captured") throw error;
+    }
+    // Razorpay can be briefly eventually-consistent after capture. The final
+    // state is always read from the API, with a short bounded retry.
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      payment = await razorpay.payments.fetch(paymentId);
+      if (payment.status === "captured") break;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  }
+
+  if (!paymentMatchesRegistration(payment, orderId) || payment.status !== "captured") {
+    throw Object.assign(
+      new Error("Payment has not been captured."),
+      { statusCode: 400 },
+    );
+  }
+  return payment;
+}
+
 async function markPaymentPaid({ registration, paymentId, orderId, razorpay }) {
   if (registration.paymentStatus === "PAID") {
     if (registration.razorpayPaymentId !== paymentId)
@@ -58,20 +106,7 @@ async function markPaymentPaid({ registration, paymentId, orderId, razorpay }) {
       new Error("Payment order does not match registration."),
       { statusCode: 400 },
     );
-  const payment = await razorpay.payments.fetch(paymentId);
-  if (
-    payment.order_id !== orderId ||
-    payment.amount !== REGISTRATION_FEE_PAISE ||
-    payment.currency !== REGISTRATION_CURRENCY ||
-    payment.status !== "captured"
-  ) {
-    throw Object.assign(
-      new Error(
-        "Payment is not a captured ₹100 INR payment for this registration.",
-      ),
-      { statusCode: 400 },
-    );
-  }
+  await fetchAndCapturePayment(razorpay, paymentId, orderId);
   const updated = await Registration.findOneAndUpdate(
     {
       _id: registration._id,
@@ -112,6 +147,21 @@ router.post("/create-order", async (req, res, next) => {
       currency: REGISTRATION_CURRENCY,
       receipt: `reg_${registration._id}`,
       notes: { registrationId: registration._id.toString() },
+    });
+    if (
+      order.amount !== REGISTRATION_FEE_PAISE ||
+      order.currency !== REGISTRATION_CURRENCY
+    ) {
+      throw Object.assign(new Error("Razorpay returned an invalid order."), {
+        statusCode: 502,
+        publicMessage: "Razorpay returned an invalid payment order. Please try again.",
+      });
+    }
+    console.info("[Razorpay] order created", {
+      orderId: order.id,
+      amount: order.amount,
+      currency: order.currency,
+      mode: process.env.RAZORPAY_KEY_ID.startsWith("rzp_test_") ? "test" : "live",
     });
     await Registration.findByIdAndUpdate(registration._id, {
       $set: {
@@ -182,6 +232,7 @@ router.post("/verify", async (req, res, next) => {
       },
     });
   } catch (error) {
+    logRazorpayError("verify payment", error);
     if (error.code === "ECONNRESET" || error.code === "ETIMEDOUT") {
       error.statusCode = 502;
       error.publicMessage = "Razorpay could not be reached while verifying the payment. Please retry.";
@@ -257,6 +308,7 @@ router.post("/webhook", async (req, res, next) => {
     }
     res.json({ received: true });
   } catch (error) {
+    logRazorpayError("process webhook", error);
     next(error);
   }
 });
