@@ -16,10 +16,28 @@ const host = process.env.HOST || "127.0.0.1";
 if (!process.env.MONGODB_URI || !process.env.JWT_SECRET)
   throw new Error("MONGODB_URI and JWT_SECRET must be configured.");
 
+const allowedOrigins = (process.env.FRONTEND_ORIGIN || "http://localhost:5173")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+mongoose.connection.on("error", (error) => {
+  console.error("[MongoDB] connection error:", error.message);
+});
+mongoose.connection.on("disconnected", () => {
+  console.error("[MongoDB] disconnected; Mongoose will retry operations when possible.");
+});
+mongoose.connection.on("reconnected", () => {
+  console.log("[MongoDB] reconnected.");
+});
+
 app.use(helmet());
 app.use(
   cors({
-    origin: process.env.FRONTEND_ORIGIN || "http://localhost:5173",
+    origin(origin, callback) {
+      if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
+      return callback(null, false);
+    },
     credentials: true,
   }),
 );
@@ -37,6 +55,7 @@ app.use(
     message: { error: "Too many login attempts. Please try again later." },
   }),
 );
+app.get("/health", (req, res) => res.json({ ok: true }));
 app.get("/api/health", (req, res) => res.json({ ok: true }));
 app.use("/api/registrations", registrationsRouter);
 app.use("/api/payment", paymentRouter);
@@ -44,8 +63,26 @@ app.get("/api/registration/:id/status", statusHandler);
 app.use("/api/admin", adminRouter);
 app.use((req, res) => res.status(404).json({ error: "Not found." }));
 app.use((error, req, res, next) => {
-  console.error(error);
-  res.status(error.statusCode || 500).json({ error: error.statusCode ? error.message : "Internal server error." });
+  console.error(`[API] ${req.method} ${req.originalUrl} failed:`, {
+    message: error.message,
+    code: error.code,
+    statusCode: error.statusCode,
+    providerCode: error.error?.code,
+    providerDescription: error.error?.description,
+  });
+  if (res.headersSent) return next(error);
+  const statusCode = Number.isInteger(error.statusCode)
+    ? error.statusCode
+    : error.code === "ECONNRESET" || error.code === "ETIMEDOUT"
+      ? 502
+      : 500;
+  const errorMessage = error.publicMessage ||
+    (statusCode === 502
+      ? "Payment provider is temporarily unavailable. Please try again."
+      : statusCode >= 500
+        ? "Internal server error."
+        : error.message);
+  res.status(statusCode).json({ error: errorMessage });
 });
 
 try {

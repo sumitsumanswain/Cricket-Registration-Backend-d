@@ -1,0 +1,14 @@
+{
+  "watch": ["."],
+  "ignore": [
+    "node_modules/**",
+    "**/node_modules/**",
+    "uploads/**",
+    ".git/**",
+    "tmp/**",
+    "temp/**",
+    "*.tmp",
+    "*.temp"
+  ],
+  "ext": "js,json"
+}

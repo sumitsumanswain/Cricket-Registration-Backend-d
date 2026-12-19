@@ -20,6 +20,16 @@ function getRazorpay() {
   });
 }
 
+function logRazorpayError(operation, error) {
+  console.error(`[Razorpay] ${operation} failed:`, {
+    message: error.message,
+    code: error.code,
+    statusCode: error.statusCode,
+    providerCode: error.error?.code,
+    providerDescription: error.error?.description,
+  });
+}
+
 function safeEqual(left, right) {
   const a = Buffer.from(String(left || ""));
   const b = Buffer.from(String(right || ""));
@@ -122,6 +132,11 @@ router.post("/create-order", async (req, res, next) => {
         registrationId: registration._id,
       });
   } catch (error) {
+    logRazorpayError("create order", error);
+    if (!error.statusCode) {
+      error.statusCode = 502;
+      error.publicMessage = "Unable to create a Razorpay order. Check Razorpay test credentials and network connectivity.";
+    }
     next(error);
   }
 });
@@ -167,6 +182,10 @@ router.post("/verify", async (req, res, next) => {
       },
     });
   } catch (error) {
+    if (error.code === "ECONNRESET" || error.code === "ETIMEDOUT") {
+      error.statusCode = 502;
+      error.publicMessage = "Razorpay could not be reached while verifying the payment. Please retry.";
+    }
     next(error);
   }
 });
