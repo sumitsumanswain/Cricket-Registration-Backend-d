@@ -12,7 +12,7 @@ import paymentRouter, { statusHandler } from "./routes/payment.js";
 
 const app = express();
 const port = Number(process.env.PORT || 3001);
-const host = process.env.HOST || "127.0.0.1";
+const host = process.env.HOST;
 if (!process.env.MONGODB_URI || !process.env.JWT_SECRET)
   throw new Error("MONGODB_URI and JWT_SECRET must be configured.");
 
@@ -89,9 +89,13 @@ try {
   await mongoose.connect(process.env.MONGODB_URI, {
     serverSelectionTimeoutMS: 5000,
   });
-  app.listen(port, host, () =>
-    console.log(`Cricket API listening on http://${host}:${port}`),
-  );
+  if (process.env.VERCEL !== "1") {
+    const onListening = () =>
+      console.log(`Cricket API listening on http://${host || "localhost"}:${port}`);
+
+    if (host) app.listen(port, host, onListening);
+    else app.listen(port, onListening);
+  }
 } catch (error) {
   console.error(
     "MongoDB connection failed. Check MONGODB_URI and confirm MongoDB is running.",
@@ -99,3 +103,5 @@ try {
   console.error(error.message);
   process.exitCode = 1;
 }
+
+export default app;
