@@ -1,16 +1,18 @@
 import "dotenv/config";
+import { fileURLToPath } from "node:url";
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import cookieParser from "cookie-parser";
 import morgan from "morgan";
 import rateLimit from "express-rate-limit";
-import mongoose from "mongoose";
+import { connectDB } from "./config/db.js";
 import registrationsRouter from "./routes/registrations.js";
 import adminRouter from "./routes/admin.js";
 import paymentRouter, { statusHandler } from "./routes/payment.js";
 
 const app = express();
+const faviconPath = fileURLToPath(new URL("./public/favicon.png", import.meta.url));
 const port = Number(process.env.PORT || 3001);
 const host = process.env.HOST;
 if (!process.env.MONGODB_URI || !process.env.JWT_SECRET)
@@ -20,16 +22,6 @@ const allowedOrigins = (process.env.FRONTEND_ORIGIN || "http://localhost:5173")
   .split(",")
   .map((origin) => origin.trim())
   .filter(Boolean);
-
-mongoose.connection.on("error", (error) => {
-  console.error("[MongoDB] connection error:", error.message);
-});
-mongoose.connection.on("disconnected", () => {
-  console.error("[MongoDB] disconnected; Mongoose will retry operations when possible.");
-});
-mongoose.connection.on("reconnected", () => {
-  console.log("[MongoDB] reconnected.");
-});
 
 app.use(helmet());
 app.use(
@@ -55,6 +47,13 @@ app.use(
     message: { error: "Too many login attempts. Please try again later." },
   }),
 );
+app.get("/", (req, res) =>
+  res.json({
+    success: true,
+    message: "Cricket Registration API is running",
+  }),
+);
+app.get("/favicon.ico", (req, res) => res.sendFile(faviconPath));
 app.get("/health", (req, res) => res.json({ ok: true }));
 app.get("/api/health", (req, res) => res.json({ ok: true }));
 app.use("/api/registrations", registrationsRouter);
@@ -86,9 +85,7 @@ app.use((error, req, res, next) => {
 });
 
 try {
-  await mongoose.connect(process.env.MONGODB_URI, {
-    serverSelectionTimeoutMS: 5000,
-  });
+  await connectDB();
   if (process.env.VERCEL !== "1") {
     const onListening = () =>
       console.log(`Cricket API listening on http://${host || "localhost"}:${port}`);
@@ -97,10 +94,7 @@ try {
     else app.listen(port, onListening);
   }
 } catch (error) {
-  console.error(
-    "MongoDB connection failed. Check MONGODB_URI and confirm MongoDB is running.",
-  );
-  console.error(error.message);
+  console.error("[MongoDB] startup connection failed; API will not start.");
   process.exitCode = 1;
 }
 
