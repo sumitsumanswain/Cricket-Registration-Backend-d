@@ -23,6 +23,21 @@ const allowedOrigins = (process.env.FRONTEND_ORIGIN || "http://localhost:5173")
   .map((origin) => origin.trim())
   .filter(Boolean);
 
+async function ensureDatabase(req, res, next) {
+  try {
+    await connectDB();
+    next();
+  } catch (error) {
+    console.error(`[MongoDB] ${req.method} ${req.originalUrl} unavailable:`, {
+      name: error?.name,
+      message: error?.message,
+      code: error?.code,
+      codeName: error?.codeName,
+    });
+    res.status(503).json({ error: "Database is temporarily unavailable." });
+  }
+}
+
 app.use(helmet());
 app.use(
   cors({
@@ -56,10 +71,10 @@ app.get("/", (req, res) =>
 app.get("/favicon.ico", (req, res) => res.sendFile(faviconPath));
 app.get("/health", (req, res) => res.json({ ok: true }));
 app.get("/api/health", (req, res) => res.json({ ok: true }));
-app.use("/api/registrations", registrationsRouter);
-app.use("/api/payment", paymentRouter);
-app.get("/api/registration/:id/status", statusHandler);
-app.use("/api/admin", adminRouter);
+app.use("/api/registrations", ensureDatabase, registrationsRouter);
+app.use("/api/payment", ensureDatabase, paymentRouter);
+app.get("/api/registration/:id/status", ensureDatabase, statusHandler);
+app.use("/api/admin", ensureDatabase, adminRouter);
 app.use((req, res) => res.status(404).json({ error: "Not found." }));
 app.use((error, req, res, next) => {
   console.error(`[API] ${req.method} ${req.originalUrl} failed:`, {
@@ -84,18 +99,12 @@ app.use((error, req, res, next) => {
   res.status(statusCode).json({ error: errorMessage });
 });
 
-try {
-  await connectDB();
-  if (process.env.VERCEL !== "1") {
-    const onListening = () =>
-      console.log(`Cricket API listening on http://${host || "localhost"}:${port}`);
+if (process.env.VERCEL !== "1") {
+  const onListening = () =>
+    console.log(`Cricket API listening on http://${host || "localhost"}:${port}`);
 
-    if (host) app.listen(port, host, onListening);
-    else app.listen(port, onListening);
-  }
-} catch (error) {
-  console.error("[MongoDB] startup connection failed; API will not start.");
-  process.exitCode = 1;
+  if (host) app.listen(port, host, onListening);
+  else app.listen(port, onListening);
 }
 
 export default app;

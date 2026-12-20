@@ -9,10 +9,26 @@ const connectionOptions = {
 };
 
 function logConnectionError(error) {
+  const servers = error?.reason?.servers;
+  const serverErrors = servers instanceof Map
+    ? [...servers.entries()].map(([address, server]) => ({
+        address,
+        type: server?.type,
+        error: server?.error?.message,
+        code: server?.error?.code,
+        codeName: server?.error?.codeName,
+      }))
+    : undefined;
+
   console.error("[MongoDB] connection failed:", {
     name: error?.name,
     message: error?.message,
     code: error?.code,
+    codeName: error?.codeName,
+    causeCode: error?.cause?.code,
+    causeCodeName: error?.cause?.codeName,
+    causeMessage: error?.cause?.message,
+    serverErrors,
   });
 }
 
