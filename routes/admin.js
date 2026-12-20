@@ -7,10 +7,10 @@ import { requireAdmin } from "../middleware/auth.js";
 
 const router = Router();
 const passwordPattern = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z\d]).{12,}$/;
-const cookieOptions = { httpOnly: true, sameSite: process.env.NODE_ENV === "production" ? "none" : "lax", secure: process.env.NODE_ENV === "production", maxAge: 8 * 60 * 60 * 1000 };
+const cookieOptions = { httpOnly: true, sameSite: process.env.NODE_ENV === "production" ? "none" : "lax", secure: process.env.NODE_ENV === "production", maxAge: 24 * 60 * 60 * 1000 };
 
 function issueAdminCookie(res, admin) {
-  const token = jwt.sign({ sub: admin._id.toString(), role: admin.role, email: admin.email, tokenVersion: admin.tokenVersion || 0 }, process.env.JWT_SECRET, { expiresIn: process.env.JWT_EXPIRES_IN || "8h" });
+  const token = jwt.sign({ sub: admin._id.toString(), role: admin.role, email: admin.email, tokenVersion: admin.tokenVersion || 0 }, process.env.JWT_SECRET, { expiresIn: process.env.JWT_EXPIRES_IN || "24h" });
   res.cookie("admin_token", token, cookieOptions);
 }
 
@@ -32,7 +32,8 @@ router.post("/setup", async (req, res, next) => {
 router.post("/login", async (req, res, next) => {
   try {
     const password = String(req.body.password || "");
-    const admin = await Admin.findOne({ role: "admin" }).sort({ createdAt: 1 }).select("+passwordHash email role tokenVersion");
+    const adminEmail = String(process.env.ADMIN_EMAIL || "").trim().toLowerCase();
+    const admin = await Admin.findOne({ role: "admin", email: adminEmail }).select("+passwordHash email role tokenVersion");
     if (!admin || !(await bcrypt.compare(password, admin.passwordHash))) return res.status(401).json({ error: "Invalid password." });
     issueAdminCookie(res, admin);
     res.json({ authenticated: true });
