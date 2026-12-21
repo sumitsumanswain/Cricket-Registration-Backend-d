@@ -18,7 +18,10 @@ const host = process.env.HOST;
 if (!process.env.MONGODB_URI || !process.env.JWT_SECRET)
   throw new Error("MONGODB_URI and JWT_SECRET must be configured.");
 
-const allowedOrigins = (process.env.FRONTEND_ORIGIN || "http://localhost:5173")
+const allowedOrigins = (
+  process.env.FRONTEND_ORIGIN ||
+  "http://localhost:5173,https://cricket-registration-frontend-b.vercel.app"
+)
   .split(",")
   .map((origin) => origin.trim())
   .filter(Boolean);

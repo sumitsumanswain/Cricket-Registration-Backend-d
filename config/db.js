@@ -38,6 +38,9 @@ mongoose.connection.on("error", (error) => {
 
 mongoose.connection.on("disconnected", () => {
   console.error("[MongoDB] disconnected.");
+  // Allow the next database-dependent request to establish a fresh connection
+  // instead of reusing a resolved promise from the old connection.
+  connectionPromise = undefined;
 });
 
 mongoose.connection.on("reconnected", () => {
