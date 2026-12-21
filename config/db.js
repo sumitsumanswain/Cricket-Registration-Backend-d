@@ -8,6 +8,27 @@ const connectionOptions = {
   socketTimeoutMS: 45000,
 };
 
+function getMongoTarget(uri = process.env.MONGODB_URI) {
+  if (!uri) return "missing";
+  try {
+    const parsed = new URL(uri);
+    return `${parsed.protocol}//${parsed.hostname}${parsed.port ? `:${parsed.port}` : ""}${parsed.pathname}`;
+  } catch {
+    return "invalid-uri";
+  }
+}
+
+export function isMongoAvailabilityError(error) {
+  return [
+    "MongooseServerSelectionError",
+    "MongoServerSelectionError",
+    "MongoNetworkError",
+    "MongoNetworkTimeoutError",
+    "MongoTimeoutError",
+    "MongoNotConnectedError",
+  ].includes(error?.name) || error?.code === 18;
+}
+
 function logConnectionError(error) {
   const servers = error?.reason?.servers;
   const serverErrors = servers instanceof Map
@@ -21,6 +42,7 @@ function logConnectionError(error) {
     : undefined;
 
   console.error("[MongoDB] connection failed:", {
+    target: getMongoTarget(),
     name: error?.name,
     message: error?.message,
     code: error?.code,
@@ -49,7 +71,9 @@ mongoose.connection.on("reconnected", () => {
 
 export function connectDB() {
   if (!process.env.MONGODB_URI) {
-    return Promise.reject(new Error("MONGODB_URI must be configured."));
+    const error = new Error("MONGODB_URI must be configured.");
+    error.statusCode = 503;
+    return Promise.reject(error);
   }
 
   if (mongoose.connection.readyState === 1) {
@@ -57,6 +81,7 @@ export function connectDB() {
   }
 
   if (!connectionPromise) {
+    console.log(`[MongoDB] connecting to ${getMongoTarget()}...`);
     connectionPromise = mongoose
       .connect(process.env.MONGODB_URI, connectionOptions)
       .then(() => {
@@ -65,6 +90,8 @@ export function connectDB() {
       })
       .catch((error) => {
         connectionPromise = undefined;
+        error.statusCode = 503;
+        error.publicMessage = "Database is temporarily unavailable.";
         logConnectionError(error);
         throw error;
       });

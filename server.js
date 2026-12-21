@@ -6,7 +6,7 @@ import helmet from "helmet";
 import cookieParser from "cookie-parser";
 import morgan from "morgan";
 import rateLimit from "express-rate-limit";
-import { connectDB } from "./config/db.js";
+import { connectDB, isMongoAvailabilityError } from "./config/db.js";
 import registrationsRouter from "./routes/registrations.js";
 import adminRouter from "./routes/admin.js";
 import paymentRouter, { statusHandler } from "./routes/payment.js";
@@ -90,6 +90,8 @@ app.use((error, req, res, next) => {
   if (res.headersSent) return next(error);
   const statusCode = Number.isInteger(error.statusCode)
     ? error.statusCode
+    : isMongoAvailabilityError(error)
+      ? 503
     : error.code === "ECONNRESET" || error.code === "ETIMEDOUT"
       ? 502
       : 500;
