@@ -20,7 +20,7 @@ if (!process.env.MONGODB_URI || !process.env.JWT_SECRET)
 
 const allowedOrigins = (
   process.env.FRONTEND_ORIGIN ||
-  "http://localhost:5173,https://cricket-registration-frontend-b.vercel.app"
+  "http://localhost:5173,https://cricket-registration-frontend-b.onrender.com"
 )
   .split(",")
   .map((origin) => origin.trim())
