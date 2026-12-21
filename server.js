@@ -18,13 +18,16 @@ const host = process.env.HOST;
 if (!process.env.MONGODB_URI || !process.env.JWT_SECRET)
   throw new Error("MONGODB_URI and JWT_SECRET must be configured.");
 
-const allowedOrigins = (
-  process.env.FRONTEND_ORIGIN ||
-  "http://localhost:5173,https://cricket-registration-frontend-b.onrender.com"
-)
+const defaultOrigins = [
+  "http://localhost:5173",
+  "https://cricket-registration-frontend-b.onrender.com",
+  "https://cricket-registration-frontend-b.vercel.app",
+];
+const configuredOrigins = (process.env.FRONTEND_ORIGIN || "")
   .split(",")
   .map((origin) => origin.trim())
   .filter(Boolean);
+const allowedOrigins = [...new Set([...configuredOrigins, ...defaultOrigins])];
 
 async function ensureDatabase(req, res, next) {
   try {
@@ -92,7 +95,7 @@ app.use((error, req, res, next) => {
     ? error.statusCode
     : isMongoAvailabilityError(error)
       ? 503
-    : error.code === "ECONNRESET" || error.code === "ETIMEDOUT"
+      : error.code === "ECONNRESET" || error.code === "ETIMEDOUT"
       ? 502
       : 500;
   const errorMessage = error.publicMessage ||
