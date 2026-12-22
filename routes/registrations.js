@@ -20,7 +20,16 @@ router.post("/", validateRegistration, async (req, res, next) => {
     }
 
     const registration = await Registration.create({
-      ...req.body,
+      fullName: req.body.fullName,
+      mobileNumber: req.body.mobileNumber,
+      dateOfBirth: req.body.dateOfBirth,
+      age: req.body.age,
+      village: req.body.village,
+      playingRole: req.body.playingRole,
+      jerseySize: req.body.jerseySize,
+      battingStyle: req.body.battingStyle,
+      bowlingStyle: req.body.bowlingStyle,
+      passportPhoto: req.body.passportPhoto,
       paymentStatus: "PENDING",
       registrationStatus: "PENDING",
     });
@@ -31,12 +40,31 @@ router.post("/", validateRegistration, async (req, res, next) => {
     res.status(201).json({ registration });
   } catch (error) {
     if (error.code === 11000) {
+      const existing = await Registration.findOne({
+        mobileNumber: req.body.mobileNumber,
+      });
+      if (existing && existing.paymentStatus !== "PAID") {
+        console.info("[Registration] reused existing registration", {
+          id: existing._id.toString(),
+          paymentStatus: existing.paymentStatus,
+          durationMs: Date.now() - startedAt,
+        });
+        return res.status(200).json({ registration: existing, reused: true });
+      }
       console.warn("[Registration] duplicate mobile number", {
         mobileNumber: req.body.mobileNumber,
+        existingId: existing?._id?.toString(),
+        paymentStatus: existing?.paymentStatus,
         durationMs: Date.now() - startedAt,
       });
       return res.status(409).json({
-        error: "A registration already exists with this mobile number.",
+        error: existing?.paymentStatus === "PAID"
+          ? "This mobile number already has a paid registration."
+          : "A registration already exists with this mobile number.",
+        code: existing?.paymentStatus === "PAID"
+          ? "REGISTRATION_ALREADY_PAID"
+          : "REGISTRATION_DUPLICATE",
+        registrationId: existing?._id?.toString(),
       });
     }
     if (error.name === "ValidationError") {

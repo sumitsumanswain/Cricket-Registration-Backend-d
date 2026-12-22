@@ -1,6 +1,16 @@
 const phonePattern = /^[+\d][\d\s()-]{6,19}$/;
 
 export function validateRegistration(req, res, next) {
+  if (!req.body || typeof req.body !== "object" || Array.isArray(req.body))
+    return res.status(400).json({ error: "Registration data must be a JSON object." });
+
+  req.body = Object.fromEntries(
+    Object.entries(req.body).map(([key, value]) => [
+      key,
+      typeof value === "string" ? value.trim() : value,
+    ]),
+  );
+
   const {
     fullName,
     mobileNumber,
@@ -27,12 +37,17 @@ export function validateRegistration(req, res, next) {
     return res
       .status(400)
       .json({ error: "Please enter a valid mobile number." });
-  const parsedDate = new Date(`${dateOfBirth}T00:00:00Z`);
-  if (
-    !/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth) ||
-    Number.isNaN(parsedDate.getTime()) ||
-    parsedDate > new Date()
-  )
+  const dateParts = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/.exec(dateOfBirth);
+  const parsedDate = dateParts
+    ? new Date(Date.UTC(Number(dateParts[1]), Number(dateParts[2]) - 1, Number(dateParts[3])))
+    : null;
+  const validCalendarDate = Boolean(
+    parsedDate &&
+      parsedDate.getUTCFullYear() === Number(dateParts[1]) &&
+      parsedDate.getUTCMonth() === Number(dateParts[2]) - 1 &&
+      parsedDate.getUTCDate() === Number(dateParts[3]),
+  );
+  if (!validCalendarDate || parsedDate > new Date())
     return res
       .status(400)
       .json({ error: "Please enter a valid date of birth." });
@@ -54,11 +69,12 @@ export function validateRegistration(req, res, next) {
       .json({
         error: "Please provide the selected batting and bowling styles.",
       });
-  req.body = Object.fromEntries(
-    Object.entries(req.body).map(([key, value]) => [
-      key,
-      typeof value === "string" ? value.trim() : value,
-    ]),
-  );
+  if (
+    req.body.passportPhoto !== undefined &&
+    req.body.passportPhoto !== null &&
+    (typeof req.body.passportPhoto !== "object" ||
+      typeof req.body.passportPhoto.dataUrl !== "string")
+  )
+    return res.status(400).json({ error: "Please provide a valid passport photo." });
   next();
 }

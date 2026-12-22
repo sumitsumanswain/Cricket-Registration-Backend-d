@@ -231,7 +231,7 @@ router.post("/verify", async (req, res, next) => {
       razorpay_order_id: orderId,
       razorpay_payment_id: paymentId,
       razorpay_signature: signature,
-    } = req.body;
+    } = req.body || {};
     if (
       !mongoose.isValidObjectId(registrationId) ||
       !orderId ||
@@ -241,6 +241,7 @@ router.post("/verify", async (req, res, next) => {
       return res
         .status(400)
         .json({ error: "Incomplete payment verification data." });
+    const razorpay = getRazorpay();
     if (!verifyPaymentSignature(orderId, paymentId, signature))
       return res
         .status(400)
@@ -252,7 +253,7 @@ router.post("/verify", async (req, res, next) => {
       registration,
       paymentId,
       orderId,
-      razorpay: getRazorpay(),
+      razorpay,
     });
     res.json({
       registration: {
