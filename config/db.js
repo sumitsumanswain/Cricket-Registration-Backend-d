@@ -2,6 +2,11 @@ import mongoose from "mongoose";
 
 let connectionPromise;
 
+// A request must never sit in Mongoose's command buffer while the driver is
+// disconnected. The database middleware is responsible for establishing a
+// connection, so buffered model operations only hide the real outage.
+mongoose.set("bufferCommands", false);
+
 const connectionOptions = {
   serverSelectionTimeoutMS: 10000,
   connectTimeoutMS: 10000,
@@ -110,4 +115,8 @@ export function connectDB() {
   }
 
   return connectionPromise;
+}
+
+export function isMongoConnected() {
+  return mongoose.connection.readyState === 1;
 }

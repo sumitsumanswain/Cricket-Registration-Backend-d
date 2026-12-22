@@ -14,7 +14,10 @@ import paymentRouter, { statusHandler } from "./routes/payment.js";
 const app = express();
 const faviconPath = fileURLToPath(new URL("./public/favicon.png", import.meta.url));
 const port = Number(process.env.PORT || 3001);
-const host = process.env.HOST;
+// Render routes traffic to the port exposed on all interfaces. Do not allow
+// HOST to override this to localhost in production.
+const host = "0.0.0.0";
+const isVercelServerless = process.env.VERCEL === "1" && !process.env.RENDER_SERVICE_ID;
 if (!process.env.MONGODB_URI || !process.env.JWT_SECRET)
   throw new Error("MONGODB_URI and JWT_SECRET must be configured.");
 
@@ -30,17 +33,23 @@ const configuredOrigins = (process.env.FRONTEND_ORIGIN || "")
 const allowedOrigins = [...new Set([...configuredOrigins, ...defaultOrigins])];
 
 async function ensureDatabase(req, res, next) {
+  const startedAt = Date.now();
+  console.log(`[MongoDB] ${req.method} ${req.originalUrl} connection check started.`);
   try {
     await connectDB();
+    console.log(`[MongoDB] ${req.method} ${req.originalUrl} connection ready in ${Date.now() - startedAt}ms.`);
     next();
   } catch (error) {
-    console.error(`[MongoDB] ${req.method} ${req.originalUrl} unavailable:`, {
+    console.error(`[MongoDB] ${req.method} ${req.originalUrl} connection check failed after ${Date.now() - startedAt}ms:`, {
       name: error?.name,
       message: error?.message,
       code: error?.code,
       codeName: error?.codeName,
     });
-    res.status(503).json({ error: "Database is temporarily unavailable." });
+    res.status(503).json({
+      error: "Database is temporarily unavailable. Please try again.",
+      code: "DATABASE_UNAVAILABLE",
+    });
   }
 }
 
@@ -107,12 +116,17 @@ app.use((error, req, res, next) => {
   res.status(statusCode).json({ error: errorMessage });
 });
 
-if (process.env.VERCEL !== "1") {
+if (!isVercelServerless) {
   const onListening = () =>
-    console.log(`Cricket API listening on http://${host || "localhost"}:${port}`);
+    console.log(`Cricket API listening on http://${host}:${port}`);
 
-  if (host) app.listen(port, host, onListening);
-  else app.listen(port, onListening);
+  app.listen(port, host, onListening);
+
+  // Start the Atlas connection during service boot. The first user request
+  // can reuse this promise instead of paying the cold-connect cost.
+  connectDB().catch(() => {
+    console.error("[MongoDB] startup connection failed; requests will return 503 until Atlas is reachable.");
+  });
 }
 
 export default app;
