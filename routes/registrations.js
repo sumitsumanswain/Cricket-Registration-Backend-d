@@ -25,6 +25,9 @@ router.post("/", validateRegistration, async (req, res, next) => {
           error: "A registration already exists with this mobile number.",
         });
     }
+    if (error.name === "ValidationError") {
+      return res.status(400).json({ error: "Some registration fields are invalid." });
+    }
     next(error);
   }
 });

@@ -6,6 +6,9 @@ const connectionOptions = {
   serverSelectionTimeoutMS: 10000,
   connectTimeoutMS: 10000,
   socketTimeoutMS: 45000,
+  maxPoolSize: 10,
+  minPoolSize: 0,
+  heartbeatFrequencyMS: 10000,
 };
 
 function getMongoTarget(uri = process.env.MONGODB_URI) {
@@ -79,6 +82,15 @@ export function connectDB() {
   if (mongoose.connection.readyState === 1) {
     return Promise.resolve(mongoose.connection);
   }
+
+  // A previous request can arrive while Mongoose is still completing its
+  // initial connection. Reuse that promise instead of opening another pool.
+  if (mongoose.connection.readyState === 2 && connectionPromise) {
+    return connectionPromise;
+  }
+
+  // Do not reuse a promise left behind by a failed/disconnected connection.
+  if (mongoose.connection.readyState === 0) connectionPromise = undefined;
 
   if (!connectionPromise) {
     console.log(`[MongoDB] connecting to ${getMongoTarget()}...`);
