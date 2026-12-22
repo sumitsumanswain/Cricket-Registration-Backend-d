@@ -9,14 +9,21 @@ export const REGISTRATION_CURRENCY = "INR";
 const router = Router();
 
 function getRazorpay() {
-  if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) {
+  const keyId = String(process.env.RAZORPAY_KEY_ID || "").trim();
+  const keySecret = String(process.env.RAZORPAY_KEY_SECRET || "").trim();
+  if (
+    !/^rzp_(test|live)_/.test(keyId) ||
+    !keySecret ||
+    keySecret.startsWith("replace-with-")
+  ) {
     const error = new Error("Razorpay is not configured on the server.");
     error.statusCode = 503;
+    error.publicMessage = "Razorpay is not configured correctly on the server.";
     throw error;
   }
   return new Razorpay({
-    key_id: process.env.RAZORPAY_KEY_ID,
-    key_secret: process.env.RAZORPAY_KEY_SECRET,
+    key_id: keyId,
+    key_secret: keySecret,
   });
 }
 
@@ -128,8 +135,10 @@ async function markPaymentPaid({ registration, paymentId, orderId, razorpay }) {
 }
 
 router.post("/create-order", async (req, res, next) => {
+  const startedAt = Date.now();
+  const requestedRegistrationId = String(req.body?.registrationId || "");
   try {
-    const { registrationId } = req.body;
+    const { registrationId } = req.body || {};
     if (!mongoose.isValidObjectId(registrationId))
       return res
         .status(400)
@@ -141,6 +150,21 @@ router.post("/create-order", async (req, res, next) => {
       return res
         .status(409)
         .json({ error: "This registration is already paid." });
+    const amount = Number(registration.paymentAmount);
+    const currency = String(registration.paymentCurrency || "").toUpperCase();
+    if (amount !== REGISTRATION_FEE_PAISE || currency !== REGISTRATION_CURRENCY) {
+      console.error("[Razorpay] registration payment configuration mismatch:", {
+        registrationId: registration._id.toString(),
+        amount,
+        currency,
+        expectedAmount: REGISTRATION_FEE_PAISE,
+        expectedCurrency: REGISTRATION_CURRENCY,
+      });
+      return res.status(409).json({
+        error: "This registration has an invalid payment amount or currency configuration.",
+        code: "REGISTRATION_PAYMENT_CONFIGURATION_INVALID",
+      });
+    }
     const razorpay = getRazorpay();
     const order = await razorpay.orders.create({
       amount: REGISTRATION_FEE_PAISE,
@@ -161,7 +185,9 @@ router.post("/create-order", async (req, res, next) => {
       orderId: order.id,
       amount: order.amount,
       currency: order.currency,
-      mode: process.env.RAZORPAY_KEY_ID.startsWith("rzp_test_") ? "test" : "live",
+      mode: String(process.env.RAZORPAY_KEY_ID).startsWith("rzp_test_") ? "test" : "live",
+      registrationId: registration._id.toString(),
+      durationMs: Date.now() - startedAt,
     });
     await Registration.findByIdAndUpdate(registration._id, {
       $set: {
@@ -179,10 +205,17 @@ router.post("/create-order", async (req, res, next) => {
         amount: order.amount,
         currency: order.currency,
         keyId: process.env.RAZORPAY_KEY_ID,
-        registrationId: registration._id,
+        registrationId: registration._id.toString(),
       });
   } catch (error) {
-    logRazorpayError("create order", error);
+    logRazorpayError(`create order for ${requestedRegistrationId}`, error);
+    if (error?.statusCode === 400 || error?.error?.code === "BAD_REQUEST_ERROR") {
+      error.statusCode = 400;
+      error.publicMessage =
+        error.error?.description ||
+        error.message ||
+        "Razorpay rejected the order request. Check the Razorpay credentials and order values.";
+    }
     if (!error.statusCode) {
       error.statusCode = 502;
       error.publicMessage = "Unable to create a Razorpay order. Check Razorpay test credentials and network connectivity.";
