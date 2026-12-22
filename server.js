@@ -6,7 +6,13 @@ import helmet from "helmet";
 import cookieParser from "cookie-parser";
 import morgan from "morgan";
 import rateLimit from "express-rate-limit";
-import { connectDB, isMongoAvailabilityError } from "./config/db.js";
+import {
+  checkMongoHealth,
+  connectDB,
+  getMongoDiagnostics,
+  getMongoFailureCode,
+  isMongoAvailabilityError,
+} from "./config/db.js";
 import registrationsRouter from "./routes/registrations.js";
 import adminRouter from "./routes/admin.js";
 import paymentRouter, { statusHandler } from "./routes/payment.js";
@@ -41,6 +47,8 @@ async function ensureDatabase(req, res, next) {
     next();
   } catch (error) {
     console.error(`[MongoDB] ${req.method} ${req.originalUrl} connection check failed after ${Date.now() - startedAt}ms:`, {
+      ...getMongoDiagnostics(),
+      failureCode: getMongoFailureCode(error),
       name: error?.name,
       message: error?.message,
       code: error?.code,
@@ -52,6 +60,36 @@ async function ensureDatabase(req, res, next) {
     });
   }
 }
+
+app.get("/api/health/db", async (req, res) => {
+  const startedAt = Date.now();
+  try {
+    const health = await checkMongoHealth();
+    console.log("[MongoDB] readiness check succeeded:", health);
+    res.json(health);
+  } catch (error) {
+    const diagnostics = {
+      ok: false,
+      ...getMongoDiagnostics(),
+      failureCode: getMongoFailureCode(error),
+      durationMs: Date.now() - startedAt,
+    };
+    console.error("[MongoDB] readiness check failed:", {
+      ...diagnostics,
+      name: error?.name,
+      message: error?.message,
+      code: error?.code,
+      codeName: error?.codeName,
+    });
+    res.status(503).json({
+      ok: false,
+      state: diagnostics.state,
+      failureCode: diagnostics.failureCode,
+      durationMs: diagnostics.durationMs,
+      error: "Database is unavailable. Check the server logs for the sanitized MongoDB failure details.",
+    });
+  }
+});
 
 app.use(helmet());
 app.use(

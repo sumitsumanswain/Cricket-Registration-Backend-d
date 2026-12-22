@@ -26,6 +26,33 @@ function getMongoTarget(uri = process.env.MONGODB_URI) {
   }
 }
 
+function getMongoState() {
+  return mongoose.STATES[mongoose.connection.readyState] || "unknown";
+}
+
+export function getMongoDiagnostics() {
+  return {
+    state: getMongoState(),
+    readyState: mongoose.connection.readyState,
+    target: getMongoTarget(),
+  };
+}
+
+export function getMongoFailureCode(error) {
+  const message = `${error?.message || ""} ${error?.cause?.message || ""}`.toLowerCase();
+  if (!process.env.MONGODB_URI) return "MONGODB_URI_MISSING";
+  if (error?.code === 18 || /authentication failed|bad auth|auth failed/.test(message)) {
+    return "MONGODB_AUTHENTICATION_FAILED";
+  }
+  if (/querysrv|enotfound|dns|srv record/.test(message)) {
+    return "MONGODB_DNS_LOOKUP_FAILED";
+  }
+  if (/timed out|timeout|econnrefused|network|server selection/.test(message)) {
+    return "MONGODB_NETWORK_UNAVAILABLE";
+  }
+  return "MONGODB_CONNECTION_FAILED";
+}
+
 export function isMongoAvailabilityError(error) {
   return [
     "MongooseServerSelectionError",
@@ -119,4 +146,15 @@ export function connectDB() {
 
 export function isMongoConnected() {
   return mongoose.connection.readyState === 1;
+}
+
+export async function checkMongoHealth() {
+  const startedAt = Date.now();
+  const connection = await connectDB();
+  await connection.db.admin().ping();
+  return {
+    ok: true,
+    ...getMongoDiagnostics(),
+    durationMs: Date.now() - startedAt,
+  };
 }
