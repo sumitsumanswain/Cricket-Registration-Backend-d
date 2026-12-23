@@ -54,6 +54,14 @@ app.use((req, res, next) => {
 
 async function ensureDatabase(req, res, next) {
   const startedAt = Date.now();
+  // An unauthenticated session check is expected on the Admin login page. It
+  // does not need MongoDB: requireAdmin will return 401 without a cookie.
+  // Avoid making the login page wait for MongoDB server selection or a cold
+  // database connection before returning that expected response.
+  if (req.path === "/session" && !req.cookies?.admin_token) {
+    console.log(`[MongoDB ${req.requestId}] ${req.method} ${req.originalUrl} skipped: no admin cookie.`);
+    return next();
+  }
   console.log(`[MongoDB ${req.requestId}] ${req.method} ${req.originalUrl} connection check started.`);
   try {
     await connectDB();
@@ -113,6 +121,7 @@ app.use(
       return callback(null, false);
     },
     credentials: true,
+    exposedHeaders: ["x-request-id"],
   }),
 );
 app.use("/api/payment/webhook", express.raw({ type: "application/json", limit: "1mb" }));

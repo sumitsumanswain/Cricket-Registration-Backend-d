@@ -12,9 +12,11 @@ export async function requireAdmin(req, res, next) {
     const payload = jwt.verify(token, process.env.JWT_SECRET);
     if (payload.role !== "admin" || !payload.sub)
       throw new Error("Invalid role");
+    const queryStartedAt = Date.now();
     const admin = await Admin.findById(payload.sub)
       .select("email role tokenVersion")
       .lean();
+    console.log(`[Auth ${req.requestId || "unknown"}] admin lookup completed in ${Date.now() - queryStartedAt}ms.`);
     if (
       !admin ||
       admin.role !== "admin" ||
