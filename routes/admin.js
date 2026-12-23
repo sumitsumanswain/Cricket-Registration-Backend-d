@@ -102,6 +102,7 @@ router.post("/logout", (req, res) => {
   res.json({ authenticated: false });
 });
 router.get("/session", requireAdmin, (req, res) => {
+  console.log(`[Admin ${req.requestId || "unknown"}] session response ready.`);
   res.json({ authenticated: true, admin: { email: req.admin.email } });
 });
 router.post("/change-password", requireAdmin, async (req, res, next) => {
@@ -136,6 +137,7 @@ router.post("/change-password", requireAdmin, async (req, res, next) => {
 });
 
 router.get("/registrations", requireAdmin, async (req, res, next) => {
+  const startedAt = Date.now();
   try {
     const page = Math.max(Number.parseInt(req.query.page, 10) || 1, 1);
     const limit = Math.min(
@@ -169,6 +171,7 @@ router.get("/registrations", requireAdmin, async (req, res, next) => {
       registrations,
       pagination: { page, limit, total, pages: Math.ceil(total / limit) },
     });
+    console.log(`[Admin ${req.requestId || "unknown"}] registrations query completed in ${Date.now() - startedAt}ms.`);
   } catch (error) {
     next(error);
   }
@@ -194,6 +197,7 @@ router.delete("/registrations/:id", requireAdmin, async (req, res, next) => {
   }
 });
 router.get("/dashboard/stats", requireAdmin, async (req, res, next) => {
+  const startedAt = Date.now();
   try {
     const [totalRegistrations, roleBreakdown] = await Promise.all([
       Registration.countDocuments(),
@@ -206,6 +210,7 @@ router.get("/dashboard/stats", requireAdmin, async (req, res, next) => {
       totalRegistrations,
       roleBreakdown,
     });
+    console.log(`[Admin ${req.requestId || "unknown"}] dashboard stats query completed in ${Date.now() - startedAt}ms.`);
   } catch (error) {
     next(error);
   }

@@ -38,12 +38,26 @@ const configuredOrigins = (process.env.FRONTEND_ORIGIN || "")
   .filter(Boolean);
 const allowedOrigins = [...new Set([...configuredOrigins, ...defaultOrigins])];
 
+// Keep one request id across the browser and Render logs so a slow Admin
+// navigation can be split into network, database, and response time.
+app.use((req, res, next) => {
+  const startedAt = Date.now();
+  const requestId = req.get("x-request-id") || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  req.requestId = requestId;
+  res.setHeader("x-request-id", requestId);
+  console.log(`[Request ${requestId}] ${req.method} ${req.originalUrl} started.`);
+  res.on("finish", () => {
+    console.log(`[Request ${requestId}] ${req.method} ${req.originalUrl} completed in ${Date.now() - startedAt}ms with ${res.statusCode}.`);
+  });
+  next();
+});
+
 async function ensureDatabase(req, res, next) {
   const startedAt = Date.now();
-  console.log(`[MongoDB] ${req.method} ${req.originalUrl} connection check started.`);
+  console.log(`[MongoDB ${req.requestId}] ${req.method} ${req.originalUrl} connection check started.`);
   try {
     await connectDB();
-    console.log(`[MongoDB] ${req.method} ${req.originalUrl} connection ready in ${Date.now() - startedAt}ms.`);
+    console.log(`[MongoDB ${req.requestId}] ${req.method} ${req.originalUrl} connection ready in ${Date.now() - startedAt}ms.`);
     next();
   } catch (error) {
     console.error(`[MongoDB] ${req.method} ${req.originalUrl} connection check failed after ${Date.now() - startedAt}ms:`, {
