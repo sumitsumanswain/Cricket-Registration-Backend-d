@@ -1,4 +1,4 @@
-const phonePattern = /^[+\d][\d\s()-]{6,19}$/;
+const phonePattern = /^\d{10}$/;
 
 export function validateRegistration(req, res, next) {
   if (!req.body || typeof req.body !== "object" || Array.isArray(req.body))
@@ -36,7 +36,7 @@ export function validateRegistration(req, res, next) {
   if (!phonePattern.test(mobileNumber))
     return res
       .status(400)
-      .json({ error: "Please enter a valid mobile number." });
+      .json({ error: "Mobile number must be exactly 10 digits." });
   const dateParts = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/.exec(dateOfBirth);
   const parsedDate = dateParts
     ? new Date(Date.UTC(Number(dateParts[1]), Number(dateParts[2]) - 1, Number(dateParts[3])))
@@ -51,6 +51,17 @@ export function validateRegistration(req, res, next) {
     return res
       .status(400)
       .json({ error: "Please enter a valid date of birth." });
+  const today = new Date();
+  let age = today.getFullYear() - parsedDate.getUTCFullYear();
+  const birthdayHasNotOccurred =
+    today.getMonth() < parsedDate.getUTCMonth() ||
+    (today.getMonth() === parsedDate.getUTCMonth() &&
+      today.getDate() < parsedDate.getUTCDate());
+  if (birthdayHasNotOccurred) age -= 1;
+  if (age < 15)
+    return res
+      .status(400)
+      .json({ error: "Invalid! Minimum age must be 15 years." });
   if (!["batting", "bowling", "all-rounder"].includes(playingRole))
     return res
       .status(400)
