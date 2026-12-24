@@ -35,6 +35,7 @@ const registrationSchema = new mongoose.Schema(
     },
     battingStyle: { type: String, trim: true },
     bowlingStyle: { type: String, trim: true },
+    termsAccepted: { type: Boolean, required: true, default: false },
     passportPhoto: photoSchema,
     paymentAmount: { type: Number, default: 10000, immutable: true },
     paymentCurrency: { type: String, enum: ["INR"], default: "INR", immutable: true },

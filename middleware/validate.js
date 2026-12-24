@@ -20,6 +20,7 @@ export function validateRegistration(req, res, next) {
     jerseySize,
     battingStyle,
     bowlingStyle,
+    termsAccepted,
   } = req.body;
   const missing = [
     "fullName",
@@ -62,6 +63,10 @@ export function validateRegistration(req, res, next) {
     return res
       .status(400)
       .json({ error: "Invalid! Minimum age must be 15 years." });
+  if (termsAccepted !== true && termsAccepted !== "true")
+    return res
+      .status(400)
+      .json({ error: "Please accept the Terms & Conditions before submitting your registration." });
   if (!["batting", "bowling", "all-rounder"].includes(playingRole))
     return res
       .status(400)

@@ -29,6 +29,7 @@ router.post("/", validateRegistration, async (req, res, next) => {
       jerseySize: req.body.jerseySize,
       battingStyle: req.body.battingStyle,
       bowlingStyle: req.body.bowlingStyle,
+      termsAccepted: req.body.termsAccepted === true || req.body.termsAccepted === "true",
       passportPhoto: req.body.passportPhoto,
       paymentStatus: "PENDING",
       registrationStatus: "PENDING",
