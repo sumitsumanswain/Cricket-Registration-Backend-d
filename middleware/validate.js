@@ -92,5 +92,18 @@ export function validateRegistration(req, res, next) {
       typeof req.body.passportPhoto.dataUrl !== "string")
   )
     return res.status(400).json({ error: "Please provide a valid passport photo." });
+  const passportPhoto = req.body.passportPhoto;
+  const dataUrl = passportPhoto?.dataUrl;
+  const encodedPhoto = typeof dataUrl === "string" ? dataUrl.split(",")[1] || "" : "";
+  const decodedPhotoSize = encodedPhoto
+    ? Math.floor((encodedPhoto.length * 3) / 4) -
+      ((encodedPhoto.endsWith("==") && 2) || (encodedPhoto.endsWith("=") && 1) || 0)
+    : 0;
+  if (
+    (passportPhoto?.size &&
+      Number(passportPhoto.size) > 1.5 * 1024 * 1024) ||
+    decodedPhotoSize > 1.5 * 1024 * 1024
+  )
+    return res.status(400).json({ error: "Photo must be 1.5 MB or smaller." });
   next();
 }
