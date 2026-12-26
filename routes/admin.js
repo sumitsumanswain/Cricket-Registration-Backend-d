@@ -12,7 +12,6 @@ const cookieOptions = {
   httpOnly: true,
   sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
   secure: process.env.NODE_ENV === "production",
-  maxAge: 24 * 60 * 60 * 1000,
 };
 
 function issueAdminCookie(res, admin) {
@@ -24,7 +23,7 @@ function issueAdminCookie(res, admin) {
       tokenVersion: admin.tokenVersion || 0,
     },
     process.env.JWT_SECRET,
-    { expiresIn: process.env.JWT_EXPIRES_IN || "24h" },
+    { expiresIn: process.env.JWT_EXPIRES_IN || "15m" },
   );
   res.cookie("admin_token", token, cookieOptions);
 }
