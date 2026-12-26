@@ -16,6 +16,7 @@ import {
 import registrationsRouter from "./routes/registrations.js";
 import adminRouter from "./routes/admin.js";
 import paymentRouter, { statusHandler } from "./routes/payment.js";
+import { ensureRegistrationNumbers } from "./utils/registrationNumbers.js";
 
 const app = express();
 const faviconPath = fileURLToPath(new URL("./public/favicon.png", import.meta.url));
@@ -185,9 +186,14 @@ if (!isVercelServerless) {
 
   // Start the Atlas connection during service boot. The first user request
   // can reuse this promise instead of paying the cold-connect cost.
-  connectDB().catch(() => {
-    console.error("[MongoDB] startup connection failed; requests will return 503 until Atlas is reachable.");
-  });
+  connectDB()
+    .then(async () => {
+      await ensureRegistrationNumbers();
+      console.log("[MongoDB] existing registration numbers synchronized.");
+    })
+    .catch(() => {
+      console.error("[MongoDB] startup connection failed; requests will return 503 until Atlas is reachable.");
+    });
 }
 
 export default app;

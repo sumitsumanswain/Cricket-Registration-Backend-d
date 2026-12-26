@@ -3,12 +3,12 @@ import RegistrationCounter from "../models/RegistrationCounter.js";
 
 const COUNTER_ID = "registrationNumber";
 
-export async function allocateRegistrationNumber() {
+export async function allocateRegistrationNumber(session) {
   await ensureRegistrationNumbers();
   const counter = await RegistrationCounter.findOneAndUpdate(
     { _id: COUNTER_ID },
     { $inc: { sequence: 1 } },
-    { upsert: true, new: true, setDefaultsOnInsert: true },
+    { upsert: true, new: true, setDefaultsOnInsert: true, ...(session ? { session } : {}) },
   );
   return counter.sequence;
 }

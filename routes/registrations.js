@@ -1,5 +1,6 @@
 import { Router } from "express";
 import Registration from "../models/Registration.js";
+import mongoose from "mongoose";
 import { validateRegistration } from "../middleware/validate.js";
 import { isMongoConnected } from "../config/db.js";
 import { allocateRegistrationNumber } from "../utils/registrationNumbers.js";
@@ -20,23 +21,48 @@ router.post("/", validateRegistration, async (req, res, next) => {
       throw error;
     }
 
-    const registrationNumber = await allocateRegistrationNumber();
-    const registration = await Registration.create({
-      registrationNumber,
-      fullName: req.body.fullName,
+    const existing = await Registration.findOne({
       mobileNumber: req.body.mobileNumber,
-      dateOfBirth: req.body.dateOfBirth,
-      age: req.body.age,
-      village: req.body.village,
-      playingRole: req.body.playingRole,
-      jerseySize: req.body.jerseySize,
-      battingStyle: req.body.battingStyle,
-      bowlingStyle: req.body.bowlingStyle,
-      termsAccepted: req.body.termsAccepted === true || req.body.termsAccepted === "true",
-      passportPhoto: req.body.passportPhoto,
-      paymentStatus: "PENDING",
-      registrationStatus: "PENDING",
     });
+    if (existing && existing.paymentStatus !== "PAID") {
+      return res.status(200).json({ registration: existing, reused: true });
+    }
+    if (existing?.paymentStatus === "PAID") {
+      return res.status(409).json({
+        error: "This mobile number already has a paid registration.",
+        code: "REGISTRATION_ALREADY_PAID",
+        registrationId: existing._id.toString(),
+      });
+    }
+
+    const session = await mongoose.startSession();
+    let registration;
+    try {
+      await session.withTransaction(async () => {
+        const registrationNumber = await allocateRegistrationNumber(session);
+        [registration] = await Registration.create(
+          [{
+            registrationNumber,
+            fullName: req.body.fullName,
+            mobileNumber: req.body.mobileNumber,
+            dateOfBirth: req.body.dateOfBirth,
+            age: req.body.age,
+            village: req.body.village,
+            playingRole: req.body.playingRole,
+            jerseySize: req.body.jerseySize,
+            battingStyle: req.body.battingStyle,
+            bowlingStyle: req.body.bowlingStyle,
+            termsAccepted: req.body.termsAccepted === true || req.body.termsAccepted === "true",
+            passportPhoto: req.body.passportPhoto,
+            paymentStatus: "PENDING",
+            registrationStatus: "PENDING",
+          }],
+          { session },
+        );
+      });
+    } finally {
+      await session.endSession();
+    }
     console.log("[Registration] create succeeded", {
       id: registration._id.toString(),
       durationMs: Date.now() - startedAt,
