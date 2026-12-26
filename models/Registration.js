@@ -12,6 +12,13 @@ const photoSchema = new mongoose.Schema(
 
 const registrationSchema = new mongoose.Schema(
   {
+    registrationNumber: {
+      type: Number,
+      unique: true,
+      sparse: true,
+      immutable: true,
+      index: true,
+    },
     fullName: { type: String, required: true, trim: true, maxlength: 100 },
     mobileNumber: {
       type: String,

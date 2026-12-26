@@ -2,6 +2,7 @@ import { Router } from "express";
 import Registration from "../models/Registration.js";
 import { validateRegistration } from "../middleware/validate.js";
 import { isMongoConnected } from "../config/db.js";
+import { allocateRegistrationNumber } from "../utils/registrationNumbers.js";
 
 const router = Router();
 
@@ -19,7 +20,9 @@ router.post("/", validateRegistration, async (req, res, next) => {
       throw error;
     }
 
+    const registrationNumber = await allocateRegistrationNumber();
     const registration = await Registration.create({
+      registrationNumber,
       fullName: req.body.fullName,
       mobileNumber: req.body.mobileNumber,
       dateOfBirth: req.body.dateOfBirth,

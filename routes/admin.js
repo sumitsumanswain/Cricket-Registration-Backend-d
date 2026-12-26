@@ -4,6 +4,7 @@ import jwt from "jsonwebtoken";
 import Admin from "../models/Admin.js";
 import Registration from "../models/Registration.js";
 import { requireAdmin } from "../middleware/auth.js";
+import { ensureRegistrationNumbers } from "../utils/registrationNumbers.js";
 
 const router = Router();
 const passwordPattern =
@@ -138,6 +139,7 @@ router.post("/change-password", requireAdmin, async (req, res, next) => {
 router.get("/registrations", requireAdmin, async (req, res, next) => {
   const startedAt = Date.now();
   try {
+    await ensureRegistrationNumbers();
     const page = Math.max(Number.parseInt(req.query.page, 10) || 1, 1);
     const limit = Math.min(
       Math.max(Number.parseInt(req.query.limit, 10) || 10, 1),
