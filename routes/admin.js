@@ -177,6 +177,30 @@ router.get("/registrations", requireAdmin, async (req, res, next) => {
     next(error);
   }
 });
+router.get("/registrations/suggestions", requireAdmin, async (req, res, next) => {
+  try {
+    const search = String(req.query.search || "").trim();
+    if (!search) return res.json({ suggestions: [] });
+
+    const searchPattern = new RegExp(
+      search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+      "i",
+    );
+    const suggestions = await Registration.find({
+      $or: [
+        { fullName: searchPattern },
+        { mobileNumber: searchPattern },
+      ],
+    })
+      .select("_id registrationNumber fullName mobileNumber playingRole village passportPhoto.dataUrl")
+      .sort({ fullName: 1 })
+      .limit(8);
+
+    res.json({ suggestions });
+  } catch (error) {
+    next(error);
+  }
+});
 router.get("/registrations/:id", requireAdmin, async (req, res, next) => {
   try {
     const registration = await Registration.findById(req.params.id);
