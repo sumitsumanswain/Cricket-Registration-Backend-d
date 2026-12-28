@@ -153,6 +153,7 @@ router.get("/registrations", requireAdmin, async (req, res, next) => {
         "i",
       );
       filter.$or = [
+        { registrationNumber: searchPattern },
         { fullName: searchPattern },
         { mobileNumber: searchPattern },
         { village: searchPattern },
@@ -188,6 +189,7 @@ router.get("/registrations/suggestions", requireAdmin, async (req, res, next) =>
     );
     const suggestions = await Registration.find({
       $or: [
+        { registrationNumber: searchPattern },
         { fullName: searchPattern },
         { mobileNumber: searchPattern },
       ],
@@ -208,6 +210,109 @@ router.get("/registrations/:id", requireAdmin, async (req, res, next) => {
       return res.status(404).json({ error: "Registration not found." });
     res.json({ registration });
   } catch (error) {
+    next(error);
+  }
+});
+router.put("/registrations/:id", requireAdmin, async (req, res, next) => {
+  try {
+    const registration = await Registration.findById(req.params.id);
+    if (!registration)
+      return res.status(404).json({ error: "Registration not found." });
+
+    const allowedFields = [
+      "fullName",
+      "mobileNumber",
+      "dateOfBirth",
+      "age",
+      "village",
+      "playingRole",
+      "jerseySize",
+      "battingStyle",
+      "bowlingStyle",
+      "passportPhoto",
+      "paymentStatus",
+      "registrationStatus",
+    ];
+    const updates = {};
+    for (const field of allowedFields) {
+      if (Object.prototype.hasOwnProperty.call(req.body, field))
+        updates[field] = req.body[field];
+    }
+
+    if (updates.fullName !== undefined) updates.fullName = String(updates.fullName).trim();
+    if (updates.mobileNumber !== undefined) updates.mobileNumber = String(updates.mobileNumber).trim();
+    if (updates.village !== undefined) updates.village = String(updates.village).trim();
+    if (updates.mobileNumber && !/^\d{10}$/.test(updates.mobileNumber))
+      return res.status(400).json({ error: "Mobile number must be exactly 10 digits." });
+    if (updates.fullName === "")
+      return res.status(400).json({ error: "Full name is required." });
+    if (updates.village === "")
+      return res.status(400).json({ error: "Village is required." });
+    if (updates.dateOfBirth !== undefined) {
+      const date = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/.exec(updates.dateOfBirth);
+      if (!date)
+        return res.status(400).json({ error: "Please enter a valid date of birth." });
+      const parsed = new Date(Date.UTC(Number(date[1]), Number(date[2]) - 1, Number(date[3])));
+      if (
+        parsed > new Date() ||
+        parsed.getUTCFullYear() !== Number(date[1]) ||
+        parsed.getUTCMonth() !== Number(date[2]) - 1 ||
+        parsed.getUTCDate() !== Number(date[3])
+      )
+        return res.status(400).json({ error: "Please enter a valid date of birth." });
+      const today = new Date();
+      let age = today.getUTCFullYear() - parsed.getUTCFullYear();
+      if (
+        today.getUTCMonth() < parsed.getUTCMonth() ||
+        (today.getUTCMonth() === parsed.getUTCMonth() &&
+          today.getUTCDate() < parsed.getUTCDate())
+      )
+        age -= 1;
+      if (age < 15)
+        return res.status(400).json({ error: "Invalid! Minimum age must be 15 years." });
+      updates.age = String(age);
+    }
+    if (updates.playingRole && !["batting", "bowling", "all-rounder"].includes(updates.playingRole))
+      return res.status(400).json({ error: "Please select a valid playing role." });
+    if (updates.jerseySize && !["s", "m", "l", "xl", "xxl"].includes(updates.jerseySize))
+      return res.status(400).json({ error: "Please select a valid jersey size." });
+    const resultingRole = updates.playingRole || registration.playingRole;
+    const resultingBattingStyle =
+      Object.prototype.hasOwnProperty.call(updates, "battingStyle")
+        ? updates.battingStyle
+        : registration.battingStyle;
+    const resultingBowlingStyle =
+      Object.prototype.hasOwnProperty.call(updates, "bowlingStyle")
+        ? updates.bowlingStyle
+        : registration.bowlingStyle;
+    if (
+      (resultingRole === "batting" && !resultingBattingStyle) ||
+      (resultingRole === "bowling" && !resultingBowlingStyle) ||
+      (resultingRole === "all-rounder" && (!resultingBattingStyle || !resultingBowlingStyle))
+    )
+      return res.status(400).json({
+        error: "Please provide the batting and bowling styles required by the selected role.",
+      });
+    if (updates.paymentStatus && !["PENDING", "PAID", "FAILED"].includes(updates.paymentStatus))
+      return res.status(400).json({ error: "Please select a valid payment status." });
+    if (updates.registrationStatus && !["PENDING", "CONFIRMED"].includes(updates.registrationStatus))
+      return res.status(400).json({ error: "Please select a valid registration status." });
+
+    if (updates.mobileNumber) {
+      const duplicate = await Registration.findOne({
+        _id: { $ne: registration._id },
+        mobileNumber: updates.mobileNumber,
+      });
+      if (duplicate)
+        return res.status(409).json({ error: "This mobile number is already registered." });
+    }
+
+    Object.assign(registration, updates);
+    await registration.save();
+    res.json({ registration });
+  } catch (error) {
+    if (error?.code === 11000)
+      return res.status(409).json({ error: "This mobile number is already registered." });
     next(error);
   }
 });
